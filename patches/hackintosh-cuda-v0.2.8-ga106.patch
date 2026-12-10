@@ -1,0 +1,12 @@
+diff --git a/cuda/device_target.h b/cuda/device_target.h
+index dc04d73..14c252b 100644
+--- a/cuda/device_target.h
++++ b/cuda/device_target.h
+@@ -11,6 +11,7 @@ static inline unsigned nvk_cuda_device_sm(uint32_t vendor, uint32_t device)
+         return 0;
+     switch (device) {
+     case 0x2206: return 86; /* GeForce RTX 3080 10 GB (GA102) */
++    case 0x2504: return 86; /* GeForce RTX 3060 12 GB (GA106) */
+     case 0x2803:
+     case 0x2805: return 89; /* GeForce RTX 4060 Ti (AD106) */
+     case 0x28a0: return 89; /* GeForce RTX 4060 Laptop (AD107) */

@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$HOME/.local/share/nullmoth-3.3"
+work_dir=$(cat "$root/ga106-current.txt")
+candidate="$work_dir/candidate-0.2.8"
+renderer_dir=$(cat "$work_dir/perf-current.txt")
+renderer="$renderer_dir/official-3.3-nvk.dylib"
+
+if ! (cd "$candidate" && /usr/bin/shasum -a 256 -c --status) <<'SUMS'
+ecbffca502812a2279ecc231a3293064c1831b0472d81752f762893428dc213c  bin/llama-completion
+2940266aad792f0f4f431c2540216084e2b4579439d215d7b0269e032dbc5ab9  targets/sm_86/bin/libcuda_nvk.dylib
+31c2873dbd72fc2323e62d2d0783cbc1959a109053826f7fb58404565bebb912  targets/sm_86/bin/libcudart_nvk.dylib
+f4a026a45c5002d6f68fb27e19de387afaa9aeec5466274d7a6b06275847c45c  targets/sm_86/bin/libcublas_nvk.dylib
+cdf7f6914d8daadbf611ffce74fc41e9b955c63ae027d7cdb19ab7638dc95539  targets/sm_86/bin/libcublasLt_nvk.dylib
+154dd1097c42188fbf639a358151de99fa7bc3aba00cced2515fe0574ea9444b  targets/sm_86/bin/libggml-cuda.so
+9c2c7321fe846ae77353318c676fd3f6e5a012a2a8bc142296e8a8abae64a3a8  targets/sm_86/bin/vector_add
+SUMS
+then
+    printf 'GA106 candidate file verification failed.\n' >&2
+    exit 1
+fi
+
+if ! printf '%s  %s\n' aea0ff958931fc728b7282c9bc1400180787bfcea8c2c8717949bf2f3101c1c0 "$renderer" |
+    /usr/bin/shasum -a 256 -c --status; then
+    printf 'NullMoth 3.3 NVK renderer verification failed.\n' >&2
+    exit 1
+fi
+
+profile="$candidate/targets/sm_86"
+unset DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_PATH DYLD_INSERT_LIBRARIES
+export CUDA_VK_ICD_LIBRARY="$renderer"
+if ! probe=$("$profile/bin/vector_add" --probe) ||
+    ! /usr/bin/grep -qxF 'GPU: NVIDIA GeForce RTX 3060 (NVK GA106-A)' <<< "$probe" ||
+    ! /usr/bin/grep -qxF 'Compute capability: 8.6' <<< "$probe"; then
+    printf 'Expected the validated RTX 3060 GA106-A with compute capability 8.6.\n' >&2
+    exit 1
+fi
+
+export DYLD_LIBRARY_PATH="$profile/bin:$candidate/bin"
+export GGML_BACKEND_PATH="$profile/bin/libggml-cuda.so"
+export GGML_CUDA_PDL=0
+export NVK_CUDA_VA_GUARD_RANGE="${NVK_CUDA_VA_GUARD_RANGE:-0x200000000:0x1000000000}"
+
+has_threads=false
+for arg in "$@"; do
+    case "$arg" in
+        -t|--threads|--threads=*) has_threads=true ;;
+    esac
+done
+if ! "$has_threads"; then
+    set -- -t 4 "$@"
+fi
+exec "$candidate/bin/llama-completion" --device CUDA0 "$@"
